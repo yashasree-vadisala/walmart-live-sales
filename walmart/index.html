@@ -1,0 +1,1316 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Walmart Retail Pulse - Live Sales Analytics</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        walmartBlue: '#0071dc',
+                        walmartYellow: '#ffc220',
+                        panelDark: '#0f172a',
+                        borderDark: '#1e293b'
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Canvas Confetti for sales target milestones -->
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            overflow-x: hidden;
+        }
+        .mono-font {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        /* Pulse Animation for Active Nodes */
+        @keyframes pulse-ring {
+            0% { transform: scale(0.33); opacity: 1; }
+            80%, 100% { transform: scale(1.5); opacity: 0; }
+        }
+        @keyframes pulse-dot {
+            0% { transform: scale(0.8); opacity: 0.5; }
+            50% { transform: scale(1.1); opacity: 1; }
+            100% { transform: scale(0.8); opacity: 0.5; }
+        }
+        .pulse-ring-active {
+            animation: pulse-ring 1.5s cubic-bezier(0.215, 0.610, 0.355, 1) infinite;
+        }
+        .pulse-dot-active {
+            animation: pulse-dot 1.5s cubic-bezier(0.455, 0.030, 0.515, 0.955) infinite;
+        }
+        /* Custom Scrollbar for scrolling live feeds */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+        /* Map state transition */
+        .state-polygon {
+            transition: fill 0.4s ease, filter 0.3s ease;
+        }
+        .glow-active {
+            filter: drop-shadow(0 0 8px rgba(255, 194, 32, 0.8));
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 transition-colors duration-300">
+
+<div class="min-h-screen flex flex-col">
+    <!-- Navigation Bar -->
+    <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur-md sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center space-x-3">
+                <!-- Walmart Logo SVG Representation -->
+                <div class="bg-walmartBlue p-2 rounded-lg flex items-center justify-center shadow-lg shadow-walmartBlue/20">
+                    <svg class="w-6 h-6 text-walmartYellow animate-spin-slow" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+                    </svg>
+                </div>
+                <div>
+                    <div class="flex items-center space-x-2">
+                        <span class="font-extrabold text-xl tracking-tight text-white">Walmart</span>
+                        <span class="bg-walmartYellow text-slate-950 text-[10px] font-bold px-1.5 py-0.5 rounded tracking-wide">RETAIL PULSE</span>
+                    </div>
+                    <p class="text-xs text-slate-400 font-medium">Enterprise Sales Command & Predictive Engine</p>
+                </div>
+            </div>
+
+            <!-- Controls, Theme Toggle & Sync Status -->
+            <div class="flex items-center space-x-4">
+                <div class="hidden md:flex items-center bg-slate-800/60 rounded-full px-3 py-1 text-xs border border-slate-700/50">
+                    <span class="relative flex h-2.5 w-2.5 mr-2">
+                        <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                        <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+                    </span>
+                    <span class="text-slate-300 font-medium">Live Stream Feed Active</span>
+                </div>
+
+                <!-- Simulation Status Trigger buttons -->
+                <button id="toggleSimBtn" class="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition shadow-lg shadow-emerald-900/30">
+                    <i data-lucide="pause" class="w-3.5 h-3.5"></i>
+                    <span id="simBtnText">Pause Simulator</span>
+                </button>
+
+                <!-- Help Alert Notification Bell -->
+                <div class="relative">
+                    <button id="notiBell" class="p-2 text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg transition relative">
+                        <i data-lucide="bell" class="w-5 h-5"></i>
+                        <span id="notiCount" class="absolute -top-1 -right-1 bg-amber-500 text-slate-950 font-bold text-[9px] w-4.5 h-4.5 rounded-full flex items-center justify-center border-2 border-slate-900">0</span>
+                    </button>
+                    <!-- Notification Dropdown -->
+                    <div id="notiBox" class="hidden absolute right-0 mt-2 w-80 bg-slate-900 border border-slate-800 rounded-xl shadow-2xl p-4 z-50 text-xs">
+                        <div class="flex items-center justify-between border-b border-slate-800 pb-2 mb-2">
+                            <span class="font-bold text-slate-200">System Notifications</span>
+                            <button onclick="clearNotifications()" class="text-[10px] text-blue-400 hover:underline">Clear all</button>
+                        </div>
+                        <div id="notiContainer" class="max-h-60 overflow-y-auto space-y-2">
+                            <p class="text-slate-400 italic text-center py-4">No critical system events flagged.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Light/Dark Mode Toggle Switch -->
+                <button id="themeToggle" class="p-2 text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg transition">
+                    <i data-lucide="sun" class="w-5 h-5 block dark:hidden"></i>
+                    <i data-lucide="moon" class="w-5 h-5 hidden dark:block"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Dashboard Workspace -->
+    <main class="flex-grow max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 w-full space-y-6">
+        
+        <!-- Live Customizer & Sim controller header bar -->
+        <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-xl">
+            <div class="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
+                <div>
+                    <h2 class="text-lg font-bold text-white flex items-center gap-2">
+                        <i data-lucide="sliders" class="w-5 h-5 text-walmartBlue"></i>
+                        Simulation & Forecasting Control Desk
+                    </h2>
+                    <p class="text-xs text-slate-400">Tweak parameters in real-time to watch the Walmart predictive analytics and telemetry dynamic models adjust instantaneously.</p>
+                </div>
+                
+                <!-- Interaction tools -->
+                <div class="flex flex-wrap items-center gap-3 w-full lg:w-auto">
+                    <!-- Speed Controller -->
+                    <div class="flex items-center space-x-2 bg-slate-800/80 border border-slate-700 rounded-lg px-3 py-1.5 flex-grow md:flex-grow-0">
+                        <span class="text-xs text-slate-300 font-semibold whitespace-nowrap">Speed: <span id="speedValue" class="text-walmartYellow">1.5s</span></span>
+                        <input id="speedSlider" type="range" min="300" max="3000" value="1500" step="100" class="w-24 accent-walmartBlue h-1 rounded-lg">
+                    </div>
+
+                    <!-- Department filter dropdown -->
+                    <select id="deptFilter" class="bg-slate-800 border border-slate-700 text-xs text-slate-300 rounded-lg px-3 py-1.5 focus:ring-2 focus:ring-walmartBlue outline-none font-medium">
+                        <option value="all">All Departments</option>
+                        <option value="Grocery">Grocery & Fresh</option>
+                        <option value="Electronics">Electronics & Entertainment</option>
+                        <option value="Apparel">Apparel & Fashion</option>
+                        <option value="Home & Kitchen">Home & Furniture</option>
+                        <option value="Pharmacy">Pharmacy & Health</option>
+                        <option value="Automotive">Automotive & Hardware</option>
+                    </select>
+
+                    <!-- Anomaly generator triggers -->
+                    <div class="flex items-center gap-2">
+                        <button onclick="injectAnomaly()" class="px-3 py-1.5 bg-red-950/60 border border-red-800 text-red-400 hover:bg-red-900/50 rounded-lg text-xs font-bold transition flex items-center gap-1.5">
+                            <i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i>
+                            Inject Large Transaction Anomaly
+                        </button>
+                        <button onclick="injectFlashSale()" class="px-3 py-1.5 bg-walmartYellow/10 border border-walmartYellow/30 text-walmartYellow hover:bg-walmartYellow/20 rounded-lg text-xs font-bold transition flex items-center gap-1.5">
+                            <i data-lucide="zap" class="w-3.5 h-3.5 text-walmartYellow"></i>
+                            Black Friday Spike
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Key Performance Indicators Row -->
+        <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <!-- KPI 1: Total Real-time Revenue -->
+            <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl relative overflow-hidden shadow-lg transition-transform hover:-translate-y-1">
+                <div class="absolute top-0 right-0 w-32 h-32 bg-walmartBlue/5 rounded-full blur-2xl"></div>
+                <div class="flex items-center justify-between mb-3">
+                    <span class="text-slate-400 text-xs font-semibold tracking-wide uppercase">Real-Time Revenue</span>
+                    <span class="p-1.5 bg-walmartBlue/10 text-walmartBlue rounded-lg"><i data-lucide="dollar-sign" class="w-4 h-4"></i></span>
+                </div>
+                <div class="flex flex-col">
+                    <span id="kpiRevenue" class="text-2xl font-black text-white tracking-tight mono-font">$42,389,120</span>
+                    <span class="text-[11px] text-emerald-400 flex items-center mt-1.5 font-bold">
+                        <i data-lucide="trending-up" class="w-3 h-3 mr-1"></i>
+                        <span id="revGrowthRate">+14.2%</span>&nbsp;<span class="text-slate-500 font-normal">v. simulated target</span>
+                    </span>
+                </div>
+                <!-- Micro chart bar tracker for visual texture -->
+                <div class="mt-4 flex items-end gap-1 h-6">
+                    <div class="w-full bg-slate-800 rounded-sm h-3">
+                        <div id="barRev1" class="bg-walmartBlue h-full rounded-sm transition-all duration-500" style="width: 65%"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- KPI 2: Live Ticket Count -->
+            <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl relative overflow-hidden shadow-lg transition-transform hover:-translate-y-1">
+                <div class="absolute top-0 right-0 w-32 h-32 bg-walmartYellow/5 rounded-full blur-2xl"></div>
+                <div class="flex items-center justify-between mb-3">
+                    <span class="text-slate-400 text-xs font-semibold tracking-wide uppercase">Live Order Intake</span>
+                    <span class="p-1.5 bg-walmartYellow/10 text-walmartYellow rounded-lg"><i data-lucide="shopping-cart" class="w-4 h-4"></i></span>
+                </div>
+                <div class="flex flex-col">
+                    <span id="kpiTickets" class="text-2xl font-black text-white tracking-tight mono-font">412,482</span>
+                    <span class="text-[11px] text-emerald-400 flex items-center mt-1.5 font-bold">
+                        <i data-lucide="activity" class="w-3 h-3 mr-1"></i>
+                        <span id="ticketSpeed">142 tickets/min</span>
+                    </span>
+                </div>
+                <div class="mt-4 flex items-end gap-1 h-6">
+                    <div class="w-full bg-slate-800 rounded-sm h-3">
+                        <div id="barRev2" class="bg-walmartYellow h-full rounded-sm transition-all duration-500" style="width: 48%"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- KPI 3: Basket Size Value -->
+            <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl relative overflow-hidden shadow-lg transition-transform hover:-translate-y-1">
+                <div class="absolute top-0 right-0 w-32 h-32 bg-purple-500/5 rounded-full blur-2xl"></div>
+                <div class="flex items-center justify-between mb-3">
+                    <span class="text-slate-400 text-xs font-semibold tracking-wide uppercase">Avg Ticket Size</span>
+                    <span class="p-1.5 bg-purple-500/10 text-purple-400 rounded-lg"><i data-lucide="credit-card" class="w-4 h-4"></i></span>
+                </div>
+                <div class="flex flex-col">
+                    <span id="kpiBasket" class="text-2xl font-black text-white tracking-tight mono-font">$84.92</span>
+                    <span class="text-[11px] text-purple-400 flex items-center mt-1.5 font-bold">
+                        <i data-lucide="plus" class="w-3 h-3 mr-0.5"></i>
+                        <span>High: Grocery Items</span>
+                    </span>
+                </div>
+                <div class="mt-4 flex items-end gap-1 h-6">
+                    <div class="w-full bg-slate-800 rounded-sm h-3">
+                        <div id="barRev3" class="bg-purple-500 h-full rounded-sm transition-all duration-500" style="width: 79%"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- KPI 4: Out of Stock Warnings -->
+            <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl relative overflow-hidden shadow-lg transition-transform hover:-translate-y-1">
+                <div class="absolute top-0 right-0 w-32 h-32 bg-rose-500/5 rounded-full blur-2xl"></div>
+                <div class="flex items-center justify-between mb-3">
+                    <span class="text-slate-400 text-xs font-semibold tracking-wide uppercase">AI Out-of-Stock Risk</span>
+                    <span class="p-1.5 bg-rose-500/10 text-rose-400 rounded-lg"><i data-lucide="shield-alert" class="w-4 h-4"></i></span>
+                </div>
+                <div class="flex flex-col">
+                    <span id="kpiOOS" class="text-2xl font-black text-white tracking-tight mono-font">18 SKUs</span>
+                    <span class="text-[11px] text-rose-400 flex items-center mt-1.5 font-bold">
+                        <i data-lucide="alert-circle" class="w-3 h-3 mr-1"></i>
+                        <span>Action Required in Midwest</span>
+                    </span>
+                </div>
+                <div class="mt-4 flex items-end gap-1 h-6">
+                    <div class="w-full bg-slate-800 rounded-sm h-3">
+                        <div id="barRev4" class="bg-rose-500 h-full rounded-sm transition-all duration-500" style="width: 22%"></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Visualizations and Real-Time Maps Grid -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            
+            <!-- Real-Time Sales Velocity Chart (Main Panel) -->
+            <div class="lg:col-span-8 bg-slate-900 border border-slate-800 p-5 rounded-2xl shadow-xl flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between pb-4 border-b border-slate-800">
+                        <div>
+                            <h3 class="text-md font-bold text-white flex items-center gap-1.5">
+                                <span class="w-2.5 h-2.5 bg-red-500 rounded-full animate-pulse"></span>
+                                Live Sales Velocity Tracking (Walmart Pulse API)
+                            </h3>
+                            <p class="text-xs text-slate-400">Comparing dynamic live flow vs historic target trendline over 15-second cycles</p>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs font-semibold text-slate-400 flex items-center gap-1">
+                                <span class="w-2.5 h-1 bg-walmartBlue rounded-full"></span> Live Stream
+                            </span>
+                            <span class="text-xs font-semibold text-slate-400 flex items-center gap-1">
+                                <span class="w-2.5 h-1 bg-slate-600 rounded-full"></span> Base Goal
+                            </span>
+                        </div>
+                    </div>
+                    <!-- Chart canvas -->
+                    <div class="h-80 w-full mt-4 relative">
+                        <canvas id="liveSalesChart"></canvas>
+                    </div>
+                </div>
+                <div class="border-t border-slate-800 pt-4 mt-4 flex items-center justify-between text-xs text-slate-400">
+                    <span class="flex items-center gap-1"><i data-lucide="info" class="w-4.5 h-4.5 text-blue-400"></i> Auto-scaling enabled. Data updates continuously.</span>
+                    <button onclick="resetVelocityChart()" class="text-slate-400 hover:text-white transition flex items-center gap-1">
+                        <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Reset Series
+                    </button>
+                </div>
+            </div>
+
+            <!-- Department Share Dashboard (Breakdown) -->
+            <div class="lg:col-span-4 bg-slate-900 border border-slate-800 p-5 rounded-2xl shadow-xl flex flex-col justify-between">
+                <div>
+                    <h3 class="text-md font-bold text-white mb-1 flex items-center gap-1.5">
+                        <i data-lucide="pie-chart" class="w-4.5 h-4.5 text-walmartYellow"></i>
+                        Department Performance
+                    </h3>
+                    <p class="text-xs text-slate-400 border-b border-slate-800 pb-4 mb-4">Breakdown of active telemetry sales contribution</p>
+                    
+                    <div class="h-64 relative flex items-center justify-center">
+                        <canvas id="deptPerformanceChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Custom Legend / Mini-Breakdowns -->
+                <div class="grid grid-cols-2 gap-2 mt-4 text-[11px] font-semibold">
+                    <div class="flex items-center gap-1.5 p-1 bg-slate-800/40 rounded border border-slate-800">
+                        <span class="w-2 h-2 bg-emerald-500 rounded-full"></span>
+                        <span class="text-slate-300">Grocery (38%)</span>
+                    </div>
+                    <div class="flex items-center gap-1.5 p-1 bg-slate-800/40 rounded border border-slate-800">
+                        <span class="w-2 h-2 bg-blue-500 rounded-full"></span>
+                        <span class="text-slate-300">Electronics (22%)</span>
+                    </div>
+                    <div class="flex items-center gap-1.5 p-1 bg-slate-800/40 rounded border border-slate-800">
+                        <span class="w-2 h-2 bg-yellow-500 rounded-full"></span>
+                        <span class="text-slate-300">Home/Kitchen (15%)</span>
+                    </div>
+                    <div class="flex items-center gap-1.5 p-1 bg-slate-800/40 rounded border border-slate-800">
+                        <span class="w-2 h-2 bg-pink-500 rounded-full"></span>
+                        <span class="text-slate-300">Apparel (12%)</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Regional Map & Live Transaction Feed -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            
+            <!-- Custom Interactive US Region Map SVG -->
+            <div class="lg:col-span-6 bg-slate-900 border border-slate-800 p-5 rounded-2xl shadow-xl flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between pb-4 border-b border-slate-800 mb-4">
+                        <div>
+                            <h3 class="text-md font-bold text-white flex items-center gap-1.5">
+                                <i data-lucide="map" class="w-4.5 h-4.5 text-blue-500"></i>
+                                Live Regional Heatmap & Logistics Hubs
+                            </h3>
+                            <p class="text-xs text-slate-400">Click regions below to isolate analytics feeds manually</p>
+                        </div>
+                        <span class="bg-blue-900/40 text-blue-300 text-[10px] font-extrabold px-2 py-0.5 rounded border border-blue-800">US TELEMETRY MAP</span>
+                    </div>
+                    
+                    <!-- Customized SVG Representation of USA Regions -->
+                    <div class="relative py-4 flex items-center justify-center bg-slate-950/40 rounded-xl p-4 border border-slate-800">
+                        <svg class="w-full max-w-lg h-auto" viewBox="0 0 800 500" xmlns="http://www.w3.org/2000/svg">
+                            <!-- Background Grid for futuristic vibe -->
+                            <defs>
+                                <pattern id="mapGrid" width="20" height="20" patternUnits="userSpaceOnUse">
+                                    <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#1e293b" stroke-width="0.5"/>
+                                </pattern>
+                            </defs>
+                            <rect width="800" height="500" fill="url(#mapGrid)" rx="10"/>
+
+                            <!-- Northwest Region Map Representation (Poly 1) -->
+                            <g id="regionWest" class="cursor-pointer group" onclick="selectRegion('West')">
+                                <polygon points="50,100 120,50 250,80 230,220 180,260 50,200" class="state-polygon fill-slate-800 group-hover:fill-slate-700 stroke-slate-900 stroke-2" />
+                                <text x="120" y="140" fill="#94a3b8" class="text-xs font-bold group-hover:fill-walmartYellow select-none">West Coast</text>
+                                <!-- Interactive blinking radar pulses -->
+                                <circle cx="150" cy="120" r="10" fill="#ffc220" opacity="0.3" class="pulse-ring-active"/>
+                                <circle cx="150" cy="120" r="4" fill="#ffc220" class="pulse-dot-active"/>
+                            </g>
+
+                            <!-- Southwest & Texas Region Map Representation (Poly 2) -->
+                            <g id="regionSouthwest" class="cursor-pointer group" onclick="selectRegion('Southwest')">
+                                <polygon points="180,260 230,220 380,220 390,380 250,450 150,380" class="state-polygon fill-slate-800 group-hover:fill-slate-700 stroke-slate-900 stroke-2" />
+                                <text x="260" y="310" fill="#94a3b8" class="text-xs font-bold group-hover:fill-walmartYellow select-none">Southwest</text>
+                                <circle cx="280" cy="340" r="10" fill="#3b82f6" opacity="0.3" class="pulse-ring-active"/>
+                                <circle cx="280" cy="340" r="4" fill="#3b82f6" class="pulse-dot-active"/>
+                            </g>
+
+                            <!-- Midwest Region Map Representation (Poly 3) -->
+                            <g id="regionMidwest" class="cursor-pointer group" onclick="selectRegion('Midwest')">
+                                <polygon points="250,80 480,100 520,240 380,220 230,220" class="state-polygon fill-slate-800 group-hover:fill-slate-700 stroke-slate-900 stroke-2" />
+                                <text x="350" y="150" fill="#94a3b8" class="text-xs font-bold group-hover:fill-walmartYellow select-none">Midwest Hub</text>
+                                <circle cx="410" cy="170" r="10" fill="#22c55e" opacity="0.3" class="pulse-ring-active"/>
+                                <circle cx="410" cy="170" r="4" fill="#22c55e" class="pulse-dot-active"/>
+                            </g>
+
+                            <!-- Northeast Region Map Representation (Poly 4) -->
+                            <g id="regionNortheast" class="cursor-pointer group" onclick="selectRegion('Northeast')">
+                                <polygon points="480,100 680,80 750,180 620,240 520,240" class="state-polygon fill-slate-800 group-hover:fill-slate-700 stroke-slate-900 stroke-2" />
+                                <text x="590" y="140" fill="#94a3b8" class="text-xs font-bold group-hover:fill-walmartYellow select-none">Northeast</text>
+                                <circle cx="630" cy="130" r="10" fill="#a855f7" opacity="0.3" class="pulse-ring-active"/>
+                                <circle cx="630" cy="130" r="4" fill="#a855f7" class="pulse-dot-active"/>
+                            </g>
+
+                            <!-- Southeast Region Map Representation (Poly 5) -->
+                            <g id="regionSoutheast" class="cursor-pointer group" onclick="selectRegion('Southeast')">
+                                <polygon points="380,220 520,240 620,240 700,400 550,450 420,380" class="state-polygon fill-slate-800 group-hover:fill-slate-700 stroke-slate-900 stroke-2" />
+                                <text x="500" y="330" fill="#94a3b8" class="text-xs font-bold group-hover:fill-walmartYellow select-none">Southeast</text>
+                                <circle cx="560" cy="310" r="10" fill="#ec4899" opacity="0.3" class="pulse-ring-active"/>
+                                <circle cx="560" cy="310" r="4" fill="#ec4899" class="pulse-dot-active"/>
+                            </g>
+                        </svg>
+                    </div>
+                </div>
+
+                <!-- Region Status Diagnostics Panel -->
+                <div class="mt-4 bg-slate-950/60 rounded-xl p-3 border border-slate-800 text-xs flex justify-between items-center">
+                    <div>
+                        <span class="text-slate-400 font-medium">Currently Selected Filter:</span>
+                        <span id="currentRegionText" class="text-walmartYellow font-bold ml-1.5">All Regions (United States)</span>
+                    </div>
+                    <button id="clearRegionBtn" onclick="selectRegion('All')" class="text-[10px] text-blue-400 hover:text-blue-300 font-bold transition">Reset Map Filter</button>
+                </div>
+            </div>
+
+            <!-- Live Transaction Feed & Log Monitor -->
+            <div class="lg:col-span-6 bg-slate-900 border border-slate-800 p-5 rounded-2xl shadow-xl flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between pb-4 border-b border-slate-800 mb-4">
+                        <div>
+                            <h3 class="text-md font-bold text-white flex items-center gap-1.5">
+                                <i data-lucide="terminal" class="text-emerald-400 w-4.5 h-4.5 animate-pulse"></i>
+                                Live Telemetry Stream Feed
+                            </h3>
+                            <p class="text-xs text-slate-400">Incoming real-time checkout streams from Walmart Cash Registers</p>
+                        </div>
+                        <span class="bg-emerald-950/50 text-emerald-400 border border-emerald-900 text-[10px] font-bold px-2.5 py-0.5 rounded-full mono-font flex items-center gap-1">
+                            <span class="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-ping"></span> Live feed
+                        </span>
+                    </div>
+
+                    <!-- Transaction List container -->
+                    <div class="overflow-hidden rounded-xl border border-slate-800 bg-slate-950/60">
+                        <div class="grid grid-cols-12 bg-slate-900 text-slate-400 py-2.5 px-4 text-xs font-bold border-b border-slate-800">
+                            <span class="col-span-2">Store</span>
+                            <span class="col-span-4">Product</span>
+                            <span class="col-span-2 text-center">Department</span>
+                            <span class="col-span-2 text-right">Price</span>
+                            <span class="col-span-2 text-right">Status</span>
+                        </div>
+                        <div id="liveFeedContainer" class="divide-y divide-slate-900/50 h-72 overflow-y-auto">
+                            <!-- Injected programmatically by simulated loop -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Live Logs Counter metrics -->
+                <div class="pt-4 border-t border-slate-800 mt-4 flex items-center justify-between text-xs text-slate-400">
+                    <div>
+                        Total Simulation Transactions Count: <span id="telemetryCount" class="text-white font-extrabold mono-font ml-1">0</span>
+                    </div>
+                    <button onclick="downloadCSV()" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white rounded border border-slate-700 transition flex items-center gap-1.5 font-bold">
+                        <i data-lucide="download" class="w-3.5 h-3.5"></i> Export Live Logs
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- Predictive AI Hub & Anomalous Log Analyser -->
+        <section class="grid grid-cols-1 md:grid-cols-12 gap-6">
+            
+            <!-- AI Automated Forecasting and Confidence Bar -->
+            <div class="md:col-span-7 bg-slate-900 border border-slate-800 p-5 rounded-2xl shadow-xl">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-4 mb-4">
+                    <div>
+                        <h3 class="text-md font-bold text-white flex items-center gap-1.5">
+                            <i data-lucide="brain-circuit" class="w-5 h-5 text-purple-400"></i>
+                            Walmart Prophet Forecasting (Walmart-GPT-4v)
+                        </h3>
+                        <p class="text-xs text-slate-400">AI-generated estimates for the remaining sales volume, foot traffic trends & peaks</p>
+                    </div>
+                    <span class="bg-purple-950/50 text-purple-300 text-[10px] font-bold px-2 py-0.5 rounded border border-purple-900">PREDICTIVE STACK</span>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <!-- Forecast Card 1 -->
+                    <div class="bg-slate-950/60 p-4 rounded-xl border border-slate-800 flex flex-col justify-between">
+                        <div>
+                            <span class="text-slate-400 text-[10px] uppercase font-bold tracking-wider">Estimated End-of-Day Gross Sales</span>
+                            <h4 class="text-xl font-bold text-white mt-1 mono-font" id="aiEstimatedClosing">$52,492,000</h4>
+                            <p class="text-slate-400 text-xs mt-1">Based on live velocity trend & last 3 Black Fridays sales loops</p>
+                        </div>
+                        <div class="mt-4 pt-3 border-t border-slate-900/60 flex items-center justify-between text-xs">
+                            <span class="text-slate-400">Accuracy Confidence:</span>
+                            <span class="text-emerald-400 font-extrabold">98.42%</span>
+                        </div>
+                    </div>
+                    
+                    <!-- Forecast Card 2 -->
+                    <div class="bg-slate-950/60 p-4 rounded-xl border border-slate-800 flex flex-col justify-between">
+                        <div>
+                            <span class="text-slate-400 text-[10px] uppercase font-bold tracking-wider">Estimated Peak hour Traffic</span>
+                            <h4 class="text-xl font-bold text-white mt-1 mono-font" id="aiPeakHour">17:00 - 19:30 EST</h4>
+                            <p class="text-slate-400 text-xs mt-1">Inferred using predictive consumer logistics matrix patterns</p>
+                        </div>
+                        <div class="mt-4 pt-3 border-t border-slate-900/60 flex items-center justify-between text-xs">
+                            <span class="text-slate-400">Trend Strength:</span>
+                            <span class="text-purple-400 font-extrabold">Highly Correlated</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Interactive Confidence & AI model weights tracker -->
+                <div class="mt-4 bg-slate-950/30 p-4 rounded-xl border border-slate-800 space-y-3">
+                    <div class="flex justify-between items-center text-xs text-slate-300">
+                        <span class="font-bold">ML Predictive Engine Auto-Tuning Weight</span>
+                        <span id="aiModelAccuracyDisplay" class="text-walmartYellow font-bold">Elastic Net Ensemble: Active</span>
+                    </div>
+                    <!-- Mock progress bars representing system metrics of AI -->
+                    <div class="space-y-2">
+                        <div class="flex items-center justify-between text-[11px] text-slate-400">
+                            <span>DeepAR Regression Model Load</span>
+                            <span class="font-semibold text-slate-300">42%</span>
+                        </div>
+                        <div class="w-full h-1.5 bg-slate-800 rounded-full">
+                            <div class="h-full bg-purple-500 rounded-full" style="width: 42%"></div>
+                        </div>
+                    </div>
+                    <div class="space-y-2">
+                        <div class="flex items-center justify-between text-[11px] text-slate-400">
+                            <span>XGBoost Inventory Re-stock Confidence</span>
+                            <span class="font-semibold text-slate-300">92%</span>
+                        </div>
+                        <div class="w-full h-1.5 bg-slate-800 rounded-full">
+                            <div class="h-full bg-emerald-500 rounded-full" style="width: 92%"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Fraud / Anomaly Live Detection Console -->
+            <div class="md:col-span-5 bg-slate-900 border border-slate-800 p-5 rounded-2xl shadow-xl flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between pb-4 border-b border-slate-800 mb-4">
+                        <div>
+                            <h3 class="text-md font-bold text-white flex items-center gap-1.5">
+                                <i data-lucide="shield" class="w-4.5 h-4.5 text-rose-500"></i>
+                                AI Anomaly & Fraud Guard
+                            </h3>
+                            <p class="text-xs text-slate-400">Continuous AI scanning of outliers and suspicious checkouts</p>
+                        </div>
+                    </div>
+
+                    <!-- Alerts Feed List -->
+                    <div class="space-y-3 max-h-56 overflow-y-auto pr-1" id="anomalyFeedContainer">
+                        <!-- Filled by script dynamically with simulated risks -->
+                        <div class="bg-emerald-950/20 border border-emerald-900/50 rounded-xl p-3 flex items-start gap-3">
+                            <div class="p-1.5 bg-emerald-500/10 text-emerald-400 rounded-lg">
+                                <i data-lucide="check-circle" class="w-4.5 h-4.5"></i>
+                            </div>
+                            <div class="text-xs">
+                                <p class="font-semibold text-slate-200">System Core Security Intact</p>
+                                <p class="text-[10px] text-slate-400 mt-0.5">Continuous automated pattern analysis running normal risk metrics.</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-slate-950/50 border border-slate-800 rounded-xl p-3 mt-4 text-xs">
+                    <div class="flex justify-between items-center text-[11px] text-slate-400">
+                        <span>Total Suspicious Flag Count:</span>
+                        <span id="anomalyTotalCount" class="font-bold text-rose-400">0 anomalies</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Footer Branding -->
+    <footer class="bg-slate-950 border-t border-slate-900 py-6 mt-12">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center md:flex md:justify-between md:items-center text-slate-500 text-xs">
+            <p>&copy; 2026 Walmart Enterprise Analytics Platform. All rights reserved. For training simulation purposes.</p>
+            <div class="flex justify-center space-x-6 mt-4 md:mt-0">
+                <a href="#" class="hover:text-slate-300">Walmart Global Tech API</a>
+                <a href="#" class="hover:text-slate-300">Prophet AI Platform</a>
+                <a href="#" class="hover:text-slate-300">Developer Portal</a>
+            </div>
+        </div>
+    </footer>
+</div>
+
+<!-- Simulated Custom Notification Center Toast Container -->
+<div class="fixed bottom-5 right-5 z-50 space-y-2 pointer-events-none" id="toastContainer"></div>
+
+<!-- Custom Help/Details Modal -->
+<div id="detailModal" class="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center hidden z-[100] p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl relative">
+        <button onclick="closeModal()" class="absolute top-4 right-4 p-1 text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg transition">
+            <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+        <div class="flex items-center gap-3">
+            <div class="bg-walmartBlue p-2.5 rounded-xl text-white">
+                <i data-lucide="info" class="w-6 h-6"></i>
+            </div>
+            <div>
+                <h3 class="font-bold text-white text-lg" id="modalTitle">Modal Title</h3>
+                <p class="text-xs text-slate-400" id="modalSubtitle">Subheader information text</p>
+            </div>
+        </div>
+        <div class="text-xs text-slate-300 leading-relaxed border-t border-slate-800 pt-4" id="modalBody">
+            Modal Content Details.
+        </div>
+        <div class="pt-2 flex justify-end">
+            <button onclick="closeModal()" class="px-4 py-2 bg-walmartBlue hover:bg-blue-600 text-white rounded-xl text-xs font-semibold transition">
+                Understood, close.
+            </button>
+        </div>
+    </div>
+</div>
+
+<script>
+    /* Initialize global mock state datasets */
+    const storeRegions = {
+        'Northeast': ['New York #1210', 'Boston #4823', 'Philadelphia #2293', 'Jersey City #1102'],
+        'Southeast': ['Atlanta #1002', 'Miami #4012', 'Orlando #3402', 'Charlotte #4582'],
+        'Midwest': ['Chicago #8912', 'Detroit #2304', 'Minneapolis #9012', 'St. Louis #3302'],
+        'Southwest': ['Houston #7012', 'Dallas #4529', 'Phoenix #1102', 'San Antonio #5682'],
+        'West': ['Los Angeles #9021', 'Seattle #3412', 'San Francisco #7821', 'Portland #4012']
+    };
+
+    const departmentProducts = {
+        'Grocery': [
+            { item: 'Great Value Organic Whole Milk 1 Gal', price: 4.28 },
+            { item: 'Fresh Premium Bananas Bunch', price: 1.84 },
+            { item: 'Great Value Farmhouse White Bread', price: 2.12 },
+            { item: 'Tyson All Natural Chicken Breasts 3lb', price: 10.97 },
+            { item: 'Folgers Classic Roast Ground Coffee', price: 9.44 },
+            { item: 'Lay\'s Classic Potato Chips Party Size', price: 4.78 }
+        ],
+        'Electronics': [
+            { item: 'Sony 55" Class Bravia 4K Smart TV', price: 498.00 },
+            { item: 'onn. 10.1" Tablet Pro 32GB', price: 99.00 },
+            { item: 'Roku Express 4K+ Streaming Player', price: 39.99 },
+            { item: 'HP 14" Intel Celeron Laptop', price: 179.00 },
+            { item: 'Apple AirPods with Charging Case', price: 129.00 }
+        ],
+        'Apparel': [
+            { item: 'George Men\'s Flex Denim Jeans', price: 14.98 },
+            { item: 'Time and Tru Women\'s Linen Blend Shirt', price: 12.96 },
+            { item: 'Athletic Works Men\'s Mesh Shorts', price: 7.98 },
+            { item: 'Hanes Men\'s Crew Neck T-Shirt 6-Pack', price: 18.48 },
+            { item: 'Wonder Nation Girls Knit Leggings', price: 4.88 }
+        ],
+        'Home & Kitchen': [
+            { item: 'Mainstays Metal Student Desk Black', price: 39.00 },
+            { item: 'Instant Pot Duo 7-in-1 Multi-Cooker', price: 89.00 },
+            { item: 'Keurig K-Express Single Serve Coffee Maker', price: 59.00 },
+            { item: 'Mainstays Albany 3-Piece Bistro Set', price: 98.00 },
+            { item: 'Shark Steam Mop Hard Floor Cleaner', price: 49.00 }
+        ],
+        'Pharmacy': [
+            { item: 'Equate Ibuprofen Pain Reliever 200mg 500ct', price: 8.98 },
+            { item: 'Centrum Silver Men\'s Multivitamin 200ct', price: 19.97 },
+            { item: 'Always Ultra Thin Pads Size 1 (46ct)', price: 9.88 },
+            { item: 'Spring Valley Melatonin Gummies 5mg 120ct', price: 7.42 }
+        ],
+        'Automotive': [
+            { item: 'Mobil 1 Advanced Full Synthetic Motor Oil 5qt', price: 27.97 },
+            { item: 'EverStart Plus Lead Acid Automotive Battery', price: 79.88 },
+            { item: 'Slime Emergency Flat Tire Repair Sealant', price: 12.97 },
+            { item: 'Rain-X Latitude Water Repellent Wiper Blade', price: 16.97 }
+        ]
+    };
+
+    const stateColors = {
+        'West': 'rgb(251, 191, 36)',
+        'Southwest': 'rgb(59, 130, 246)',
+        'Midwest': 'rgb(34, 197, 94)',
+        'Northeast': 'rgb(168, 85, 247)',
+        'Southeast': 'rgb(236, 72, 153)'
+    };
+
+    let salesLoopInterval = 1500; // default 1.5 seconds
+    let isSimRunning = true;
+    let selectedActiveRegion = 'All';
+    let selectedActiveDept = 'all';
+
+    // Accumulating telemetry tracking matrices
+    let telemetryCount = 0;
+    let cumulatedRevenue = 42389120; // base starting revenue
+    let cumulatedTickets = 412482;
+    let avgBasketValue = 84.92;
+    let anomalyCount = 0;
+    
+    // Historical simulation log storing for export
+    let transactionHistoryLog = [];
+
+    // Notification Feed System
+    let sysNotifications = [];
+
+    // Charts objects references
+    let liveSalesChartObj;
+    let deptPerformanceChartObj;
+
+    window.onload = function() {
+        // Render lucide icons
+        lucide.createIcons();
+        
+        // Setup initial graphs
+        initLiveSalesChart();
+        initDeptPerformanceChart();
+        
+        // Setup simulation loops
+        startSimulationRunner();
+
+        // Event listeners
+        document.getElementById('speedSlider').addEventListener('input', function(e) {
+            salesLoopInterval = parseInt(e.target.value);
+            document.getElementById('speedValue').innerText = (salesLoopInterval / 1000).toFixed(1) + 's';
+            restartSimulationTimer();
+        });
+
+        document.getElementById('deptFilter').addEventListener('change', function(e) {
+            selectedActiveDept = e.target.value;
+            triggerToast('Filter Applied', `Viewing department: ${selectedActiveDept === 'all' ? 'All' : selectedActiveDept}`, 'info');
+        });
+
+        document.getElementById('notiBell').addEventListener('click', function() {
+            const notiBox = document.getElementById('notiBox');
+            notiBox.classList.toggle('hidden');
+        });
+
+        document.getElementById('themeToggle').addEventListener('click', function() {
+            document.documentElement.classList.toggle('dark');
+        });
+
+        // Generate preliminary initial logs to build content instantly
+        for(let i=0; i < 15; i++) {
+            generateSimulatedTransaction(true);
+        }
+    }
+
+    function initLiveSalesChart() {
+        const ctx = document.getElementById('liveSalesChart').getContext('2d');
+        
+        // Generate placeholder x-axis values (last 15 timeslots)
+        let labels = [];
+        let dataLive = [];
+        let dataTarget = [];
+        let timeNow = new Date();
+        
+        for (let i = 15; i > 0; i--) {
+            let t = new Date(timeNow.getTime() - i * 15000);
+            labels.push(t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+            dataLive.push(Math.floor(Math.random() * 8000) + 12000);
+            dataTarget.push(14000);
+        }
+
+        liveSalesChartObj = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [
+                    {
+                        label: 'Live Sales ($ Velocity)',
+                        data: dataLive,
+                        borderColor: '#0071dc',
+                        backgroundColor: 'rgba(0, 113, 220, 0.1)',
+                        borderWidth: 3,
+                        tension: 0.4,
+                        fill: true,
+                        pointBackgroundColor: '#0071dc',
+                        pointHoverRadius: 7
+                    },
+                    {
+                        label: 'Historic Sales Target Goal',
+                        data: dataTarget,
+                        borderColor: 'rgba(100, 116, 139, 0.6)',
+                        borderWidth: 2,
+                        borderDash: [5, 5],
+                        tension: 0.1,
+                        fill: false,
+                        pointStyle: 'none',
+                        pointRadius: 0
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        display: false
+                    },
+                    tooltip: {
+                        mode: 'index',
+                        intersect: false,
+                        backgroundColor: '#0f172a',
+                        titleColor: '#fff',
+                        bodyColor: '#cbd5e1',
+                        borderColor: '#334155',
+                        borderWidth: 1
+                    }
+                },
+                scales: {
+                    x: {
+                        grid: {
+                            color: 'rgba(30, 41, 59, 0.3)'
+                        },
+                        ticks: {
+                            color: '#64748b',
+                            font: { size: 10 }
+                        }
+                    },
+                    y: {
+                        grid: {
+                            color: 'rgba(30, 41, 59, 0.3)'
+                        },
+                        ticks: {
+                            color: '#64748b',
+                            font: { size: 10 },
+                            callback: function(value) {
+                                return '$' + (value / 1000) + 'k';
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    function initDeptPerformanceChart() {
+        const ctx = document.getElementById('deptPerformanceChart').getContext('2d');
+        
+        deptPerformanceChartObj = new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+                labels: ['Grocery', 'Electronics', 'Home & Kitchen', 'Apparel', 'Pharmacy', 'Automotive'],
+                datasets: [{
+                    data: [38, 22, 15, 12, 8, 5],
+                    backgroundColor: [
+                        '#10b981', // emerald
+                        '#3b82f6', // blue
+                        '#eab308', // yellow
+                        '#ec4899', // pink
+                        '#a855f7', // purple
+                        '#f97316'  // orange
+                    ],
+                    borderWidth: 1,
+                    borderColor: '#1e293b'
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        display: false
+                    },
+                    tooltip: {
+                        backgroundColor: '#0f172a',
+                        borderColor: '#334155',
+                        borderWidth: 1,
+                        bodyFont: { size: 11 }
+                    }
+                },
+                cutout: '70%'
+            }
+        });
+    }
+
+    let simulationTimerId = null;
+
+    function startSimulationRunner() {
+        if (!isSimRunning) return;
+        
+        simulationTimerId = setTimeout(function tick() {
+            generateSimulatedTransaction(false);
+            
+            // Randomly update other dynamic predictive data
+            adjustPredictiveHub();
+
+            simulationTimerId = setTimeout(tick, salesLoopInterval);
+        }, salesLoopInterval);
+    }
+
+    function stopSimulationRunner() {
+        clearTimeout(simulationTimerId);
+    }
+
+    function restartSimulationTimer() {
+        stopSimulationRunner();
+        startSimulationRunner();
+    }
+
+    // Interactive pause/play
+    document.getElementById('toggleSimBtn').addEventListener('click', function() {
+        isSimRunning = !isSimRunning;
+        const btnText = document.getElementById('simBtnText');
+        const btn = document.getElementById('toggleSimBtn');
+        
+        if (isSimRunning) {
+            btnText.innerText = 'Pause Simulator';
+            btn.className = "px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition shadow-lg shadow-emerald-900/30";
+            btn.innerHTML = `<i data-lucide="pause" class="w-3.5 h-3.5"></i> <span>Pause Simulator</span>`;
+            startSimulationRunner();
+            triggerToast('Simulator Started', 'Live streaming of Walmart data logs resumed.', 'success');
+        } else {
+            btnText.innerText = 'Resume Simulator';
+            btn.className = "px-3.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition shadow-lg shadow-rose-900/30";
+            btn.innerHTML = `<i data-lucide="play" class="w-3.5 h-3.5"></i> <span>Resume Simulator</span>`;
+            stopSimulationRunner();
+            triggerToast('Simulator Paused', 'Simulation is now paused. Ready to accept manual overrides.', 'warning');
+        }
+        lucide.createIcons();
+    });
+
+    function generateSimulatedTransaction(isSilent = false) {
+        // Pick random department
+        const depts = Object.keys(departmentProducts);
+        const randomDept = depts[Math.floor(Math.random() * depts.length)];
+
+        // Filters overrides check
+        if (selectedActiveDept !== 'all' && selectedActiveDept !== randomDept) {
+            return; // ignore based on simulation filters
+        }
+
+        // Pick random region
+        const regions = Object.keys(storeRegions);
+        let randomRegion = regions[Math.floor(Math.random() * regions.length)];
+        
+        if (selectedActiveRegion !== 'All' && selectedActiveRegion !== randomRegion) {
+            return; // ignore based on map filters
+        }
+
+        // Pick random store
+        const stores = storeRegions[randomRegion];
+        const randomStore = stores[Math.floor(Math.random() * stores.length)];
+
+        // Pick random item
+        const items = departmentProducts[randomDept];
+        const randomProduct = items[Math.floor(Math.random() * items.length)];
+
+        // Generate sales quantity multiplier
+        const quantity = Math.floor(Math.random() * 3) + 1;
+        const totalCost = parseFloat((randomProduct.price * quantity).toFixed(2));
+
+        // Increment cumulative systems
+        telemetryCount++;
+        cumulatedRevenue += totalCost;
+        cumulatedTickets += quantity;
+        
+        // Dynamic ticket adjustment
+        avgBasketValue = parseFloat(((cumulatedRevenue / cumulatedTickets) * 1.05).toFixed(2));
+
+        // Format system displays
+        document.getElementById('kpiRevenue').innerText = '$' + cumulatedRevenue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        document.getElementById('kpiTickets').innerText = cumulatedTickets.toLocaleString();
+        document.getElementById('kpiBasket').innerText = '$' + avgBasketValue.toFixed(2);
+        document.getElementById('telemetryCount').innerText = telemetryCount.toLocaleString();
+
+        // Save entry logs to buffer
+        const timeLogStr = new Date().toLocaleTimeString();
+        const transactionRecord = {
+            id: 'TX-' + Math.floor(100000 + Math.random() * 900000),
+            timestamp: timeLogStr,
+            store: randomStore,
+            region: randomRegion,
+            item: randomProduct.item,
+            dept: randomDept,
+            price: totalCost,
+            quantity: quantity,
+            isAnomaly: false
+        };
+
+        transactionHistoryLog.unshift(transactionRecord);
+        if (transactionHistoryLog.length > 250) transactionHistoryLog.pop(); // safe limits
+
+        // Inject to visually scrolling table
+        if (!isSilent) {
+            appendTransactionToTable(transactionRecord);
+            updateLiveCharts(totalCost, randomDept);
+            flashRegionLight(randomRegion);
+        }
+    }
+
+    // Append table record dynamically
+    function appendTransactionToTable(tx) {
+        const table = document.getElementById('liveFeedContainer');
+        const row = document.createElement('div');
+        row.className = `grid grid-cols-12 text-[11px] py-2 px-4 transition-all duration-300 border-b border-slate-900 items-center bg-slate-900/10 hover:bg-slate-900/40`;
+        
+        let deptBg = 'bg-slate-800 text-slate-400';
+        if (tx.dept === 'Grocery') deptBg = 'bg-emerald-900/30 text-emerald-400 border border-emerald-900';
+        else if (tx.dept === 'Electronics') deptBg = 'bg-blue-900/30 text-blue-400 border border-blue-900';
+        else if (tx.dept === 'Apparel') deptBg = 'bg-pink-900/30 text-pink-400 border border-pink-900';
+        else if (tx.dept === 'Home & Kitchen') deptBg = 'bg-yellow-900/30 text-yellow-400 border border-yellow-900';
+        
+        row.innerHTML = `
+            <span class="col-span-2 text-slate-400 font-medium truncate" title="${tx.store}">${tx.store.replace(' #', ' - ')}</span>
+            <span class="col-span-4 text-white font-bold truncate pr-2">${tx.item}</span>
+            <span class="col-span-2 text-center"><span class="px-2 py-0.5 rounded-full text-[9px] font-extrabold ${deptBg}">${tx.dept}</span></span>
+            <span class="col-span-2 text-right font-bold mono-font text-slate-200">$${tx.price.toFixed(2)}</span>
+            <span class="col-span-2 text-right"><span class="px-2 py-0.5 rounded text-[9px] font-bold bg-emerald-950 text-emerald-400 border border-emerald-900">Success</span></span>
+        `;
+
+        table.insertBefore(row, table.firstChild);
+        if (table.children.length > 30) {
+            table.removeChild(table.lastChild);
+        }
+    }
+
+    // Flash/pulse SVG region highlight
+    function flashRegionLight(region) {
+        let regionElement = null;
+        if (region === 'West') regionElement = document.getElementById('regionWest');
+        else if (region === 'Southwest') regionElement = document.getElementById('regionSouthwest');
+        else if (region === 'Midwest') regionElement = document.getElementById('regionMidwest');
+        else if (region === 'Northeast') regionElement = document.getElementById('regionNortheast');
+        else if (region === 'Southeast') regionElement = document.getElementById('regionSoutheast');
+
+        if (regionElement) {
+            const polygon = regionElement.querySelector('.state-polygon');
+            const defaultFill = 'rgb(30, 41, 59)';
+            
+            // Apply bright interactive regional color temporarily
+            polygon.style.fill = stateColors[region];
+            polygon.classList.add('glow-active');
+            
+            setTimeout(() => {
+                polygon.style.fill = '';
+                polygon.classList.remove('glow-active');
+            }, 600);
+        }
+    }
+
+    function updateLiveCharts(newCost, deptName) {
+        // Line chart real-time append & pop older values
+        if (liveSalesChartObj) {
+            let lastValue = liveSalesChartObj.data.datasets[0].data[liveSalesChartObj.data.datasets[0].data.length - 1];
+            // Accumulate last 15 seconds sales velocity
+            let aggregatedIncrementalVal = lastValue + newCost;
+            
+            // Decaying factor to simulate actual target goal normalization
+            if (aggregatedIncrementalVal > 35000) {
+                aggregatedIncrementalVal = 14000 + (Math.random() * 8000);
+            }
+
+            liveSalesChartObj.data.datasets[0].data.push(aggregatedIncrementalVal);
+            liveSalesChartObj.data.datasets[0].data.shift();
+
+            // Refresh current local timeslot representation
+            let timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            liveSalesChartObj.data.labels.push(timeStr);
+            liveSalesChartObj.data.labels.shift();
+
+            liveSalesChartObj.update('none'); // silent fast update
+        }
+
+        // Adjust micro bar charts inside KPI tiles for aesthetics
+        document.getElementById('barRev1').style.width = Math.min(100, Math.floor(Math.random() * 30) + 60) + '%';
+        document.getElementById('barRev2').style.width = Math.min(100, Math.floor(Math.random() * 40) + 40) + '%';
+        document.getElementById('barRev3').style.width = Math.min(100, Math.floor(Math.random() * 20) + 70) + '%';
+    }
+
+    // Interactive regional selection filter override
+    function selectRegion(region) {
+        selectedActiveRegion = region;
+        const text = document.getElementById('currentRegionText');
+        
+        if (region === 'All') {
+            text.innerText = "All Regions (United States)";
+            triggerToast('Map Filter Reset', 'Telemetry metrics showing broad country overview.', 'info');
+        } else {
+            text.innerText = `${region} Logistics Hub Activated`;
+            triggerToast('Region Segment Isolated', `Simulating isolated queries in regional division: ${region}`, 'success');
+        }
+    }
+
+    function adjustPredictiveHub() {
+        // Adjust estimated total closing numbers based on current revenue velocity
+        let baseClose = cumulatedRevenue + (10000000 - (telemetryCount * 250));
+        document.getElementById('aiEstimatedClosing').innerText = '$' + baseClose.toLocaleString(undefined, { maximumFractionDigits: 0 });
+        
+        // Randomly simulate an inventory re-order suggestion spike
+        if (Math.random() > 0.94) {
+            const riskSKUs = Math.floor(Math.random() * 10) + 12;
+            document.getElementById('kpiOOS').innerText = `${riskSKUs} SKUs`;
+            triggerSystemNotification('AI RE-STOCK RECOMMENDATION', `Warehouse stock predictive limits triggered warning alerts for ${riskSKUs} fast-moving consumer items.`, 'warning');
+        }
+    }
+
+    function injectAnomaly() {
+        anomalyCount++;
+        document.getElementById('anomalyTotalCount').innerText = `${anomalyCount} anomalies`;
+
+        // Generate suspicious multi-thousand dollar transaction
+        const flagTx = {
+            id: 'ANOMALY-' + Math.floor(10000 + Math.random() * 90000),
+            timestamp: new Date().toLocaleTimeString(),
+            store: 'Atlanta Supercenter #1002',
+            region: 'Southeast',
+            item: 'Electronics Bulk Purchase Over-limit (Sony Bravia TV 12x)',
+            dept: 'Electronics',
+            price: 5976.00,
+            quantity: 12,
+            isAnomaly: true
+        };
+
+        // Append to Transaction Feed with flag
+        appendTransactionToTable(flagTx);
+        
+        // Generate Alert Feed card
+        const feed = document.getElementById('anomalyFeedContainer');
+        const alertCard = document.createElement('div');
+        alertCard.className = `bg-rose-950/40 border border-rose-800 rounded-xl p-3 flex items-start gap-3 animate-bounce`;
+        alertCard.innerHTML = `
+            <div class="p-1.5 bg-rose-500/10 text-rose-400 rounded-lg">
+                <i data-lucide="shield-alert" class="w-4.5 h-4.5"></i>
+            </div>
+            <div class="text-xs">
+                <p class="font-bold text-rose-200">Suspicious Checkout Intercepted</p>
+                <p class="text-[10px] text-slate-300 mt-0.5">Bulk purchase of $5,976.00 locked for manual inspection at Cashier Register 4.</p>
+                <p class="text-[9px] text-slate-500 mt-1">${flagTx.timestamp} - Atlanta Supercenter</p>
+            </div>
+        `;
+        feed.insertBefore(alertCard, feed.firstChild);
+        lucide.createIcons();
+
+        triggerToast('AI Security Intercept', 'Anomalous payment sequence flagged.', 'error');
+        triggerSystemNotification('CRITICAL SECURITY ALERT', 'Unusual automated checkouts detected.', 'error');
+    }
+
+    function injectFlashSale() {
+        // Trigger massive user-engaging simulated spike
+        triggerToast('Black Friday Spike Injected!', 'Simulating peak customer purchasing velocity.', 'success');
+        confetti({
+            particleCount: 150,
+            spread: 80,
+            origin: { y: 0.6 }
+        });
+
+        // Speed up generator momentarily
+        const originalSpeed = salesLoopInterval;
+        salesLoopInterval = 200;
+        document.getElementById('speedSlider').value = 200;
+        document.getElementById('speedValue').innerText = '0.2s';
+        restartSimulationTimer();
+
+        triggerSystemNotification('PROMO PEAK TRIGGERED', 'Rapid intake spike simulated. Load balancers running normal.', 'success');
+
+        // Restore speed after 5 seconds
+        setTimeout(() => {
+            salesLoopInterval = originalSpeed;
+            document.getElementById('speedSlider').value = originalSpeed;
+            document.getElementById('speedValue').innerText = (originalSpeed / 1000).toFixed(1) + 's';
+            restartSimulationTimer();
+            triggerToast('Promo Simulation Concluded', 'System throughput returned to balanced status.', 'info');
+        }, 5000);
+    }
+
+    function triggerToast(title, desc, type = 'info') {
+        const container = document.getElementById('toastContainer');
+        const toast = document.createElement('div');
+        
+        let borderClass = 'border-slate-800 bg-slate-900';
+        let iconMarkup = `<i data-lucide="info" class="w-4 h-4 text-blue-400"></i>`;
+        
+        if (type === 'success') {
+            borderClass = 'border-emerald-800 bg-slate-900';
+            iconMarkup = `<i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400"></i>`;
+        } else if (type === 'error') {
+            borderClass = 'border-rose-950 bg-rose-950/40 backdrop-blur-md';
+            iconMarkup = `<i data-lucide="x-circle" class="w-4 h-4 text-rose-400"></i>`;
+        } else if (type === 'warning') {
+            borderClass = 'border-amber-700 bg-slate-900';
+            iconMarkup = `<i data-lucide="alert-triangle" class="w-4 h-4 text-amber-400"></i>`;
+        }
+
+        toast.className = `p-4 rounded-xl border ${borderClass} shadow-2xl flex items-start gap-3 w-80 pointer-events-auto transition-all duration-300 transform translate-y-2 opacity-0`;
+        toast.innerHTML = `
+            <div class="mt-0.5">${iconMarkup}</div>
+            <div class="flex-grow">
+                <p class="text-xs font-bold text-slate-100">${title}</p>
+                <p class="text-[10px] text-slate-400 mt-1">${desc}</p>
+            </div>
+            <button class="text-slate-500 hover:text-white" onclick="this.parentElement.remove()">
+                <i data-lucide="x" class="w-3.5 h-3.5"></i>
+            </button>
+        `;
+        
+        container.appendChild(toast);
+        lucide.createIcons();
+
+        // Animate entrance
+        setTimeout(() => {
+            toast.classList.remove('translate-y-2', 'opacity-0');
+        }, 50);
+
+        // Auto remove
+        setTimeout(() => {
+            toast.classList.add('opacity-0', 'translate-y-1');
+            setTimeout(() => { toast.remove(); }, 300);
+        }, 4000);
+    }
+
+    function triggerSystemNotification(title, message, priority = 'info') {
+        const notiContainer = document.getElementById('notiContainer');
+        const emptyState = notiContainer.querySelector('p.italic');
+        if (emptyState) emptyState.remove();
+
+        const timeNow = new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+        
+        const noti = {
+            id: 'NOTI-' + Math.floor(1000 + Math.random() * 9000),
+            title: title,
+            msg: message,
+            time: timeNow,
+            priority: priority
+        };
+
+        sysNotifications.unshift(noti);
+        
+        // Update bell badge counter
+        document.getElementById('notiCount').innerText = sysNotifications.length;
+
+        const notiEl = document.createElement('div');
+        let iconCol = 'text-blue-400 bg-blue-950/30';
+        if (priority === 'warning') iconCol = 'text-amber-400 bg-amber-950/30';
+        else if (priority === 'error') iconCol = 'text-rose-400 bg-rose-950/30';
+        else if (priority === 'success') iconCol = 'text-emerald-400 bg-emerald-950/30';
+
+        notiEl.className = `p-2.5 rounded-lg border border-slate-800 bg-slate-950/40 flex items-start gap-2.5`;
+        notiEl.innerHTML = `
+            <span class="p-1 rounded ${iconCol} mt-0.5"><i data-lucide="activity" class="w-3.5 h-3.5"></i></span>
+            <div class="flex-grow">
+                <div class="flex justify-between items-center">
+                    <span class="font-bold text-slate-200 text-[10px]">${title}</span>
+                    <span class="text-[9px] text-slate-500 font-semibold">${timeNow}</span>
+                </div>
+                <p class="text-[10px] text-slate-400 mt-1 leading-snug">${message}</p>
+            </div>
+        `;
+
+        notiContainer.insertBefore(notiEl, notiContainer.firstChild);
+        lucide.createIcons();
+    }
+
+    function clearNotifications() {
+        sysNotifications = [];
+        document.getElementById('notiCount').innerText = '0';
+        document.getElementById('notiContainer').innerHTML = `<p class="text-slate-400 italic text-center py-4">No critical system events flagged.</p>`;
+        triggerToast('Notifications Cleared', 'Platform alerts feed reset successfully.', 'info');
+    }
+
+    function downloadCSV() {
+        if (transactionHistoryLog.length === 0) {
+            triggerToast('Export Blocked', 'No transaction simulation log entries collected in current buffer.', 'warning');
+            return;
+        }
+
+        let csvContent = "data:text/csv;charset=utf-8,";
+        csvContent += "Transaction ID,Timestamp,Store,Region,Product Item,Department,Total Cost,Quantity\n";
+
+        transactionHistoryLog.forEach(tx => {
+            // Escape possible commas in item descriptions
+            let escapedItemName = tx.item.includes(',') ? `"${tx.item}"` : tx.item;
+            let row = `${tx.id},${tx.timestamp},${tx.store},${tx.region},${escapedItemName},${tx.dept},${tx.price},${tx.quantity}\n`;
+            csvContent += row;
+        });
+
+        const encodedUri = encodeURI(csvContent);
+        const tempLink = document.createElement("a");
+        tempLink.setAttribute("href", encodedUri);
+        tempLink.setAttribute("download", `Walmart_Live_Analytics_Telemetry_${Date.now()}.csv`);
+        document.body.appendChild(tempLink);
+        
+        tempLink.click();
+        document.body.removeChild(tempLink);
+
+        triggerToast('Export Success', 'Successfully compiled telemetry logs to CSV file format.', 'success');
+    }
+
+    function resetVelocityChart() {
+        liveSalesChartObj.data.datasets[0].data = Array(15).fill(14000);
+        liveSalesChartObj.update();
+        triggerToast('Dataset Cleared', 'Real-time timeline values updated.', 'info');
+    }
+
+    // Custom Modular Details Box Display
+    function openModal(title, subtitle, bodyHtml) {
+        document.getElementById('modalTitle').innerText = title;
+        document.getElementById('modalSubtitle').innerText = subtitle;
+        document.getElementById('modalBody').innerHTML = bodyHtml;
+        document.getElementById('detailModal').classList.remove('hidden');
+    }
+
+    function closeModal() {
+        document.getElementById('detailModal').classList.add('hidden');
+    }
+</script>
+</body>
+</html>
